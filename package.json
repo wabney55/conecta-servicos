@@ -1,0 +1,52 @@
+{
+  "name": "conecta-servicos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "npm run db:generate && next build",
+    "start": "next start",
+    "vercel-build": "node scripts/vercel-build.mjs",
+    "lint": "eslint .",
+    "db:generate": "prisma generate --config prisma7.config.ts",
+    "db:migrate": "prisma migrate dev --config prisma7.config.ts",
+    "db:deploy": "prisma migrate deploy --config prisma7.config.ts",
+    "db:studio": "prisma studio --config prisma7.config.ts",
+    "superadmin:promote": "node scripts/promote-superadmin.mjs",
+    "superadmin:bootstrap": "node scripts/bootstrap-superadmin.mjs"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "7.0.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@vercel/blob": "^2.9.0",
+    "bcryptjs": "3.0.3",
+    "clsx": "2.1.1",
+    "dotenv": "17.2.3",
+    "lucide-react": "1.69.0",
+    "next": "16.4.5",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.91.0",
+    "server-only": "0.0.1",
+    "tailwind-merge": "3.7.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.4",
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.5",
+    "postcss": "8.5.32",
+    "prisma": "7.10.1",
+    "typescript": "5.9.3"
+  }
+}

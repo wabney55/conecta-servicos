@@ -62,4 +62,3 @@ O acesso de superadministrador é registrado em auditoria e não ignora o isolam
 ## Próximas etapas
 
 As próximas entregas incluem notificações, relatórios avançados e a integração de pagamentos após a escolha do gateway. A preparação para produção continua separada dessas etapas, conforme documentado na arquitetura.
-

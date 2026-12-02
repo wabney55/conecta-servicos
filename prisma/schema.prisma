@@ -1,0 +1,857 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum TenantRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum EntitlementSource {
+  FREE
+  TRIAL
+  INDIVIDUAL
+  PLAN
+  MANUAL
+  PROMOTION
+}
+
+enum EntitlementStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
+}
+
+enum TrialStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  AWAITING_APPROVAL
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum ServiceOrderStatus {
+  OPEN
+  WAITING_EXECUTION
+  IN_PROGRESS
+  WAITING_MATERIAL
+  COMPLETED
+  CANCELLED
+}
+
+enum StockMovementType {
+  ENTRY
+  EXIT
+  ADJUSTMENT
+  LOSS
+  RETURN
+  SERVICE_CONSUMPTION
+}
+
+enum FinancialTransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum FinancialStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum CashRegisterStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMovementType {
+  ENTRY
+  EXIT
+  WITHDRAWAL
+  SUPPLY
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum DocumentEntityType {
+  GENERAL
+  CUSTOMER
+  QUOTE
+  SERVICE_ORDER
+}
+
+enum ProviderImageType {
+  PROFILE
+  COVER
+  PORTFOLIO
+}
+
+model User {
+  id                           String                 @id @default(cuid())
+  name                         String
+  username                     String?                @unique
+  email                        String                 @unique
+  passwordHash                 String
+  isPlatformAdmin              Boolean                @default(false)
+  mustChangePassword           Boolean                @default(false)
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
+  sessions                     Session[]
+  memberships                  TenantMember[]
+  invitationsSent              TenantInvitation[]     @relation("InvitationSender")
+  auditLogs                    AuditLog[]             @relation("AuditActor")
+  moduleTrialsActivated        ModuleTrial[]          @relation("TrialActivator")
+  entitlementsGranted          ModuleEntitlement[]    @relation("EntitlementGrantor")
+  stockMovementsRecorded       StockMovement[]        @relation("StockMovementRecorder")
+  financialTransactionsCreated FinancialTransaction[] @relation("FinancialTransactionCreator")
+  cashRegistersOpened          CashRegister[]         @relation("CashRegisterOpener")
+  cashRegistersClosed          CashRegister[]         @relation("CashRegisterCloser")
+  cashMovementsRecorded        CashMovement[]         @relation("CashMovementRecorder")
+  assignedAppointments         Appointment[]          @relation("AppointmentAssignee")
+  assignedServiceOrders        ServiceOrder[]         @relation("ServiceOrderAssignee")
+  uploadedDocuments            Document[]             @relation("DocumentUploader")
+  marketingCampaignsCreated    MarketingCampaign[]    @relation("MarketingCampaignCreator")
+  tenantLimitOverridesCreated  TenantLimitOverride[]  @relation("TenantLimitOverrideCreator")
+}
+
+model Tenant {
+  id                    String                 @id @default(cuid())
+  name                  String
+  slug                  String                 @unique
+  status                TenantStatus           @default(ACTIVE)
+  currentPlanId         String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  members               TenantMember[]
+  sessions              Session[]
+  roles                 Role[]
+  invitations           TenantInvitation[]
+  auditLogs             AuditLog[]
+  providerProfile       ProviderProfile?
+  moduleEntitlements    ModuleEntitlement[]
+  moduleTrials          ModuleTrial[]
+  currentPlan           Plan?                  @relation("TenantCurrentPlan", fields: [currentPlanId], references: [id], onDelete: SetNull)
+  customers             Customer[]
+  quotes                Quote[]
+  serviceOrders         ServiceOrder[]
+  suppliers             Supplier[]
+  productCategories     ProductCategory[]
+  products              Product[]
+  stockMovements        StockMovement[]
+  financialCategories   FinancialCategory[]
+  financialTransactions FinancialTransaction[]
+  cashRegisters         CashRegister[]
+  cashMovements         CashMovement[]
+  appointments          Appointment[]
+  documents             Document[]
+  marketingCampaigns    MarketingCampaign[]
+  reviews               Review[]
+  providerImages        ProviderImage[]
+  limitOverrides        TenantLimitOverride[]
+}
+
+model TenantMember {
+  tenantId            String
+  userId              String
+  role                TenantRole       @default(MEMBER)
+  roleId              String?
+  isActive            Boolean          @default(true)
+  joinedAt            DateTime         @default(now())
+  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleDefinition      Role?            @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  permissionOverrides UserPermission[]
+
+  @@id([tenantId, userId])
+  @@index([userId, isActive])
+  @@index([tenantId, roleId])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  tenantId   String
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([tenantId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  tenantId    String
+  name        String
+  code        String
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members     TenantMember[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isSystem])
+}
+
+model Permission {
+  id              String           @id @default(cuid())
+  code            String           @unique
+  name            String
+  module          String
+  description     String
+  rolePermissions RolePermission[]
+  userOverrides   UserPermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model UserPermission {
+  tenantId     String
+  userId       String
+  permissionId String
+  allowed      Boolean      @default(true)
+  updatedAt    DateTime     @updatedAt
+  member       TenantMember @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Cascade)
+  permission   Permission   @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, userId, permissionId])
+  @@index([tenantId, permissionId, allowed])
+}
+
+model TenantInvitation {
+  id              String     @id @default(cuid())
+  tenantId        String
+  invitedByUserId String
+  email           String
+  role            TenantRole @default(MEMBER)
+  tokenHash       String     @unique
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  createdAt       DateTime   @default(now())
+  tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy       User       @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, acceptedAt, expiresAt])
+  @@index([email, expiresAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  tenantId    String?
+  action      String
+  entity      String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entity, entityId])
+}
+
+model ProviderProfile {
+  id            String             @id @default(cuid())
+  tenantId      String             @unique
+  slug          String             @unique
+  displayName   String
+  bio           String             @default("")
+  phone         String?
+  whatsapp      String?
+  isPublished   Boolean            @default(false)
+  profileViews  Int                @default(0)
+  contactClicks Int                @default(0)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  categories    ProviderCategory[]
+  cities        ProviderCity[]
+  images        ProviderImage[]
+
+  @@unique([tenantId, id])
+  @@index([isPublished, displayName])
+}
+
+model ServiceCategory {
+  id        String             @id @default(cuid())
+  name      String
+  slug      String             @unique
+  isActive  Boolean            @default(true)
+  sortOrder Int                @default(0)
+  parentId  String?
+  parent    ServiceCategory?   @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  ServiceCategory[]  @relation("CategoryTree")
+  providers ProviderCategory[]
+
+  @@index([isActive, sortOrder])
+  @@index([parentId])
+}
+
+model ProviderCategory {
+  tenantId   String
+  profileId  String
+  categoryId String
+  profile    ProviderProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: Cascade)
+  category   ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([tenantId, profileId, categoryId])
+  @@index([categoryId, tenantId])
+}
+
+model State {
+  id     String @id @default(cuid())
+  code   String @unique
+  name   String
+  cities City[]
+}
+
+model City {
+  id        String         @id @default(cuid())
+  stateId   String
+  name      String
+  slug      String
+  state     State          @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  providers ProviderCity[]
+
+  @@unique([stateId, slug])
+  @@index([name])
+}
+
+model ProviderCity {
+  tenantId  String
+  profileId String
+  cityId    String
+  profile   ProviderProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: Cascade)
+  city      City            @relation(fields: [cityId], references: [id], onDelete: Restrict)
+
+  @@id([tenantId, profileId, cityId])
+  @@index([cityId, tenantId])
+}
+
+model ProviderImage {
+  id         String            @id @default(cuid())
+  tenantId   String
+  profileId  String
+  storageKey String            @unique
+  mimeType   String
+  size       Int
+  type       ProviderImageType
+  caption    String            @default("")
+  sortOrder  Int               @default(0)
+  createdAt  DateTime          @default(now())
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  profile    ProviderProfile   @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, profileId, type, sortOrder])
+}
+
+model PlatformModule {
+  id                   String              @id @default(cuid())
+  code                 String              @unique
+  name                 String
+  shortDescription     String
+  description          String
+  category             String
+  iconName             String
+  isActive             Boolean             @default(true)
+  availableForNewUsers Boolean             @default(false)
+  implementationReady  Boolean             @default(false)
+  isFree               Boolean             @default(false)
+  allowTrial           Boolean             @default(false)
+  trialDays            Int?
+  monthlyPrice         Decimal?            @db.Decimal(10, 2)
+  annualPrice          Decimal?            @db.Decimal(10, 2)
+  oneTimePrice         Decimal?            @db.Decimal(10, 2)
+  limits               Json?
+  sortOrder            Int                 @default(0)
+  version              String              @default("1.0.0")
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  planModules          PlanModule[]
+  entitlements         ModuleEntitlement[]
+  trials               ModuleTrial[]
+
+  @@index([isActive, availableForNewUsers, sortOrder])
+  @@index([implementationReady, isFree])
+}
+
+model Plan {
+  id           String              @id @default(cuid())
+  name         String
+  slug         String              @unique
+  description  String              @default("")
+  monthlyPrice Decimal?            @db.Decimal(10, 2)
+  annualPrice  Decimal?            @db.Decimal(10, 2)
+  isActive     Boolean             @default(true)
+  isDefault    Boolean             @default(false)
+  userLimit    Int                 @default(1)
+  trialDays    Int?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  modules      PlanModule[]
+  limits       PlanLimit[]
+  entitlements ModuleEntitlement[]
+  tenants      Tenant[]            @relation("TenantCurrentPlan")
+
+  @@index([isActive, isDefault])
+}
+
+model PlanModule {
+  planId   String
+  moduleId String
+  included Boolean        @default(true)
+  plan     Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module   PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+
+  @@id([planId, moduleId])
+  @@index([moduleId, included])
+}
+
+model PlanLimit {
+  id     String @id @default(cuid())
+  planId String
+  key    String
+  value  Int
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, key])
+}
+
+model TenantLimitOverride {
+  id              String   @id @default(cuid())
+  tenantId        String
+  key             String
+  value           Int
+  reason          String
+  isActive        Boolean  @default(true)
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy       User?    @relation("TenantLimitOverrideCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, key, isActive, createdAt])
+  @@index([createdByUserId, createdAt])
+}
+
+model ModuleEntitlement {
+  id              String            @id @default(cuid())
+  tenantId        String
+  moduleId        String
+  planId          String?
+  source          EntitlementSource
+  status          EntitlementStatus @default(ACTIVE)
+  startsAt        DateTime          @default(now())
+  endsAt          DateTime?
+  grantReason     String?
+  grantedByUserId String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module          PlatformModule    @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  plan            Plan?             @relation(fields: [planId], references: [id], onDelete: SetNull)
+  grantedBy       User?             @relation("EntitlementGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, moduleId, status, endsAt])
+  @@index([source, status, endsAt])
+}
+
+model ModuleTrial {
+  id            String         @id @default(cuid())
+  tenantId      String
+  moduleId      String
+  status        TrialStatus    @default(ACTIVE)
+  startsAt      DateTime       @default(now())
+  endsAt        DateTime
+  activatedById String
+  createdAt     DateTime       @default(now())
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module        PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  activatedBy   User           @relation("TrialActivator", fields: [activatedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, moduleId])
+  @@index([status, endsAt])
+}
+
+model Customer {
+  id                    String                 @id @default(cuid())
+  tenantId              String
+  name                  String
+  document              String?
+  phone                 String?
+  whatsapp              String?
+  email                 String?
+  address               String?
+  city                  String?
+  notes                 String                 @default("")
+  isArchived            Boolean                @default(false)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  quotes                Quote[]
+  serviceOrders         ServiceOrder[]
+  financialTransactions FinancialTransaction[]
+  appointments          Appointment[]
+
+  @@unique([tenantId, document])
+  @@index([tenantId, isArchived, name])
+  @@index([tenantId, email])
+}
+
+model Quote {
+  id                    String                 @id @default(cuid())
+  tenantId              String
+  customerId            String
+  number                Int
+  status                QuoteStatus            @default(DRAFT)
+  issuedAt              DateTime               @default(now())
+  validUntil            DateTime?
+  description           String                 @default("")
+  discount              Decimal                @default(0) @db.Decimal(12, 2)
+  laborCost             Decimal                @default(0) @db.Decimal(12, 2)
+  total                 Decimal                @default(0) @db.Decimal(12, 2)
+  paymentTerms          String                 @default("")
+  notes                 String                 @default("")
+  executionDeadline     String                 @default("")
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items                 QuoteItem[]
+  serviceOrder          ServiceOrder?
+  financialTransactions FinancialTransaction[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status, issuedAt])
+  @@index([tenantId, customerId])
+}
+
+model QuoteItem {
+  id        String   @id @default(cuid())
+  quoteId   String
+  productId String?
+  name      String
+  quantity  Decimal  @db.Decimal(12, 3)
+  unitPrice Decimal  @db.Decimal(12, 2)
+  total     Decimal  @db.Decimal(12, 2)
+  quote     Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([quoteId])
+}
+
+model ServiceOrder {
+  id                    String                 @id @default(cuid())
+  tenantId              String
+  customerId            String
+  quoteId               String?                @unique
+  assignedUserId        String?
+  number                Int
+  status                ServiceOrderStatus     @default(OPEN)
+  description           String                 @default("")
+  dueAt                 DateTime?
+  startedAt             DateTime?
+  completedAt           DateTime?
+  reviewToken           String?                @unique
+  total                 Decimal                @default(0) @db.Decimal(12, 2)
+  notes                 String                 @default("")
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quote                 Quote?                 @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  assignee              User?                  @relation("ServiceOrderAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  items                 ServiceOrderItem[]
+  stockMovements        StockMovement[]
+  financialTransactions FinancialTransaction[]
+  review                Review?
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status, dueAt])
+  @@index([tenantId, customerId])
+}
+
+model ServiceOrderItem {
+  id             String       @id @default(cuid())
+  serviceOrderId String
+  productId      String?
+  name           String
+  quantity       Decimal      @db.Decimal(12, 3)
+  unitPrice      Decimal      @db.Decimal(12, 2)
+  total          Decimal      @db.Decimal(12, 2)
+  serviceOrder   ServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Cascade)
+  product        Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([serviceOrderId])
+}
+
+model Document {
+  id           String             @id @default(cuid())
+  tenantId     String
+  uploadedById String
+  fileName     String
+  storageKey   String             @unique
+  mimeType     String
+  size         Int
+  entityType   DocumentEntityType @default(GENERAL)
+  entityId     String?
+  entityName   String?
+  createdAt    DateTime           @default(now())
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadedBy   User               @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entityType, entityId])
+}
+
+model MarketingCampaign {
+  id          String   @id @default(cuid())
+  tenantId    String
+  createdById String
+  code        String   @unique
+  name        String
+  clicks      Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation("MarketingCampaignCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, isActive, createdAt])
+}
+
+model Review {
+  id             String       @id @default(cuid())
+  tenantId       String
+  serviceOrderId String       @unique
+  rating         Int
+  comment        String       @default("")
+  isPublished    Boolean      @default(false)
+  submittedAt    DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  serviceOrder   ServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isPublished, submittedAt])
+}
+
+model Supplier {
+  id        String    @id @default(cuid())
+  tenantId  String
+  name      String
+  document  String?
+  phone     String?
+  email     String?
+  notes     String    @default("")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products  Product[]
+
+  @@index([tenantId, name])
+}
+
+model ProductCategory {
+  id        String    @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products  Product[]
+
+  @@unique([tenantId, name])
+}
+
+model Product {
+  id         String             @id @default(cuid())
+  tenantId   String
+  categoryId String?
+  supplierId String?
+  code       String?
+  name       String
+  unit       String             @default("un")
+  cost       Decimal            @default(0) @db.Decimal(12, 2)
+  salePrice  Decimal?           @db.Decimal(12, 2)
+  quantity   Decimal            @default(0) @db.Decimal(12, 3)
+  minimum    Decimal            @default(0) @db.Decimal(12, 3)
+  location   String             @default("")
+  isArchived Boolean            @default(false)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category   ProductCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplier   Supplier?          @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  movements  StockMovement[]
+  quoteItems QuoteItem[]
+  orderItems ServiceOrderItem[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isArchived, name])
+}
+
+model StockMovement {
+  id             String            @id @default(cuid())
+  tenantId       String
+  productId      String
+  serviceOrderId String?
+  recordedById   String
+  type           StockMovementType
+  quantity       Decimal           @db.Decimal(12, 3)
+  reason         String            @default("")
+  createdAt      DateTime          @default(now())
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product        Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  serviceOrder   ServiceOrder?     @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
+  recordedBy     User              @relation("StockMovementRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, productId, createdAt])
+}
+
+model FinancialCategory {
+  id           String                   @id @default(cuid())
+  tenantId     String
+  name         String
+  type         FinancialTransactionType
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  transactions FinancialTransaction[]
+
+  @@unique([tenantId, name, type])
+}
+
+model FinancialTransaction {
+  id             String                   @id @default(cuid())
+  tenantId       String
+  categoryId     String?
+  customerId     String?
+  quoteId        String?
+  serviceOrderId String?
+  createdById    String
+  type           FinancialTransactionType
+  status         FinancialStatus          @default(PENDING)
+  description    String
+  amount         Decimal                  @db.Decimal(12, 2)
+  dueAt          DateTime?
+  paidAt         DateTime?
+  paymentMethod  String                   @default("")
+  notes          String                   @default("")
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  tenant         Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category       FinancialCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  customer       Customer?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  quote          Quote?                   @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  serviceOrder   ServiceOrder?            @relation(fields: [serviceOrderId], references: [id], onDelete: SetNull)
+  createdBy      User                     @relation("FinancialTransactionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  cashMovement   CashMovement?
+
+  @@index([tenantId, type, status, dueAt])
+  @@index([tenantId, customerId])
+}
+
+model CashRegister {
+  id             String             @id @default(cuid())
+  tenantId       String
+  openedById     String
+  closedById     String?
+  status         CashRegisterStatus @default(OPEN)
+  openingAmount  Decimal            @default(0) @db.Decimal(12, 2)
+  closingAmount  Decimal?           @db.Decimal(12, 2)
+  expectedAmount Decimal?           @db.Decimal(12, 2)
+  difference     Decimal?           @db.Decimal(12, 2)
+  openedAt       DateTime           @default(now())
+  closedAt       DateTime?
+  notes          String             @default("")
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  openedBy       User               @relation("CashRegisterOpener", fields: [openedById], references: [id], onDelete: Restrict)
+  closedBy       User?              @relation("CashRegisterCloser", fields: [closedById], references: [id], onDelete: SetNull)
+  movements      CashMovement[]
+
+  @@index([tenantId, status, openedAt])
+}
+
+model CashMovement {
+  id                     String                @id @default(cuid())
+  tenantId               String
+  registerId             String
+  financialTransactionId String?               @unique
+  recordedById           String
+  type                   CashMovementType
+  amount                 Decimal               @db.Decimal(12, 2)
+  description            String
+  createdAt              DateTime              @default(now())
+  tenant                 Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  register               CashRegister          @relation(fields: [registerId], references: [id], onDelete: Cascade)
+  financialTransaction   FinancialTransaction? @relation(fields: [financialTransactionId], references: [id], onDelete: SetNull)
+  recordedBy             User                  @relation("CashMovementRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, registerId, createdAt])
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  tenantId       String
+  customerId     String?
+  assignedUserId String?
+  title          String
+  description    String            @default("")
+  address        String            @default("")
+  startAt        DateTime
+  endAt          DateTime
+  status         AppointmentStatus @default(SCHEDULED)
+  notes          String            @default("")
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer       Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignee       User?             @relation("AppointmentAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, startAt, endAt])
+  @@index([tenantId, status, startAt])
+}
