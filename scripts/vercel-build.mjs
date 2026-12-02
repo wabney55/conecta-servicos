@@ -31,4 +31,3 @@ if (process.env.VERCEL_ENV === "production") {
 }
 
 run("build");
-
