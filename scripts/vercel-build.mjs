@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-
 function run(script) {
-  const result = spawnSync(npm, ["run", script], {
+  const npmCli = process.env.npm_execpath;
+  if (!npmCli) {
+    console.error("Execute este script com npm run vercel-build.");
+    process.exit(1);
+  }
+
+  const result = spawnSync(process.execPath, [npmCli, "run", script], {
     stdio: "inherit",
     env: process.env,
-    shell: process.platform === "win32",
   });
 
   if (result.error) throw result.error;
@@ -28,3 +31,4 @@ if (process.env.VERCEL_ENV === "production") {
 }
 
 run("build");
+
